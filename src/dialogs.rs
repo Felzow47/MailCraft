@@ -7,7 +7,11 @@ use egui::{vec2, Align2, Color32, CornerRadius, Sense, Stroke};
 use crate::i18n::{tr, trf};
 
 pub fn show(app: &mut App, ctx: &egui::Context) {
-    let Some(d) = &app.dialog else { return };
+    if app.dialog.is_none() {
+        update_prompt(app, ctx);
+        return;
+    }
+    let d = app.dialog.as_ref().unwrap();
     let t = Tokens::get(ctx);
     // Dim the window behind the dialog.
     let screen = ctx.content_rect();
@@ -71,6 +75,56 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     });
     if close {
         app.dialog = None;
+    }
+}
+
+fn update_prompt(app: &mut App, ctx: &egui::Context) {
+    use crate::update::State;
+    let st = app.update.lock().unwrap().clone();
+    let busy = matches!(st, State::Downloading(_));
+    let (msg, release) = match st {
+        State::Available(r) => (trf("La version {v} est disponible (vous avez la {c}). La télécharger et l'installer maintenant ? MailCraft redémarrera tout seul.", &[("v", &r.version), ("c", crate::branding::VERSION)]), Some(r)),
+        State::Downloading(v) => (trf("Téléchargement de la version {v}…", &[("v", &v)]), None),
+        State::Failed(e) => (trf("La mise à jour a échoué : {e}", &[("e", &e)]), None),
+        State::Idle | State::Dismissed => return,
+    };
+    let t = Tokens::get(ctx);
+    let screen = ctx.content_rect();
+    ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, egui::Id::new("dialog_dim"))).rect_filled(screen, 0, Color32::from_black_alpha(if t.dark() { 110 } else { 60 }));
+    let (mut close, mut go) = (false, false);
+    egui::Area::new(egui::Id::new("update")).order(egui::Order::Foreground).anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
+        widgets::dialog_frame(ctx).show(ui, |ui| {
+            widgets::begin_dialog(ui);
+            ui.set_width(440.0);
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new(tr("Mise à jour")).font(theme::semibold(16.0)));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if !busy && crate::icons::button(ui, "x", 28.0, false, tr("Fermer (Échap)")).clicked() {
+                        close = true;
+                    }
+                });
+            });
+            ui.add_space(8.0);
+            ui.label(egui::RichText::new(msg).color(t.text_muted));
+            ui.add_space(12.0);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if release.is_some() {
+                    go = widgets::pill_button(ui, tr("Mettre à jour"), true).clicked();
+                    close |= widgets::pill_button(ui, tr("Plus tard"), false).clicked();
+                } else if busy {
+                    ui.spinner();
+                }
+            });
+        });
+    });
+    let esc = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+    if go {
+        crate::update::apply(&app.update, release.unwrap(), ctx);
+    } else if (esc || close) && !busy {
+        *app.update.lock().unwrap() = State::Dismissed;
+    }
+    if busy {
+        ctx.request_repaint_after(std::time::Duration::from_millis(200));
     }
 }
 

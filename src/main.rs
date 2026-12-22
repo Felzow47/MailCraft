@@ -20,6 +20,7 @@ mod msg;
 mod platform;
 mod settings;
 mod theme;
+mod update;
 mod webview;
 mod widgets;
 

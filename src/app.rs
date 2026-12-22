@@ -227,6 +227,7 @@ pub struct App {
     forced_lang: Option<crate::i18n::Lang>,
     applied: Option<(ThemeKind, theme::Accent)>,
     last_title: String,
+    pub update: crate::update::Shared,
 }
 
 impl App {
@@ -250,6 +251,7 @@ impl App {
             forced_lang: opts.lang,
             applied: None,
             last_title: String::new(),
+            update: crate::update::spawn_check(&cc.egui_ctx),
         };
         crate::i18n::set_current(app.forced_lang.unwrap_or_else(|| app.settings.lang.resolve()));
         for f in opts.files {
@@ -754,7 +756,7 @@ impl eframe::App for App {
         crate::chrome::drop_overlay(&ctx);
 
         // The page is a native window above egui: hide it while anything floats over it.
-        let covered = self.dialog.is_some() || egui::Popup::is_any_open(&ctx) || ctx.input(|i| !i.raw.hovered_files.is_empty());
+        let covered = self.dialog.is_some() || crate::update::visible(&self.update) || egui::Popup::is_any_open(&ctx) || ctx.input(|i| !i.raw.hovered_files.is_empty());
         let App { body, tabs, active, .. } = self;
         let reader = active.and_then(|i| tabs.get(i)).and_then(|t| t.reader());
         match (body_rect, reader.and_then(|r| r.msg().map(|m| (r, m)))) {
